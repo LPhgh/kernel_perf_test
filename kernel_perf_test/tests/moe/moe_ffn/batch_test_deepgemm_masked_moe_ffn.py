@@ -14,6 +14,7 @@ import torch
 
 from kernel_perf_test import utils
 from kernel_perf_test.layers.moe.moe_ffn.deepgemm_masked_moe_ffn import DeepGemmMaskedMoEFfn
+from sglang.srt.layers.quantization import deep_gemm_wrapper
 
 
 def parse_environment_variables() -> SimpleNamespace:
@@ -76,6 +77,13 @@ def test_main(args: SimpleNamespace):
         )
         .to(torch.int32)
         .permute(0, 2, 1)
+        if deep_gemm_wrapper.DEEPGEMM_SCALE_UE8M0
+        else torch.randn(
+            (args.num_local_experts, args.hidden_size // 128, max_m),
+            dtype=torch.float32,
+            device="cuda",
+        )
+        .permute(0, 2, 1)
     )
 
     graph = utils.capture_graph(
@@ -126,7 +134,14 @@ if __name__ == "__main__":
     # init expected_m_list
     latency_dict["expected_m"] = list(range(1, args.iterate_max_expected_m + 1))
     # Iterate over num_local_experts
-    for num_local_experts in tqdm(range(1, args.iterate_max_num_local_experts + 1), desc="Testing num_local_experts"):
+    local_nexp_list = []
+    for i in range(args.iterate_max_num_local_experts):
+        if 2 ** i <= args.iterate_max_num_local_experts:
+            local_nexp_list.append(2 ** i)
+        else:
+            break
+    print(f"{local_nexp_list=}", flush=True)
+    for num_local_experts in tqdm(local_nexp_list, desc="Testing num_local_experts"):
         args.num_local_experts = num_local_experts
         # init current num_local_experts_list
         latency_dict[f"num_local_experts: {args.num_local_experts}"] = []
